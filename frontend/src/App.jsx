@@ -4,7 +4,7 @@ import Orb3D from './components/Orb3D.jsx';
 import OrbBoundary from './components/OrbBoundary.jsx';
 import './index.css';
 import EnhancedTools from './components/EnhancedTools.jsx';
-import {safeOwnerBase,fitImage,imageFromFile} from './lib/local-media.mjs';
+import {safeOwnerBase,fitImage,imageFromFile,localVoice,modeSwitchAllowed} from './lib/local-media.mjs';
 
 // API Configuration from environment variables
 const OWNER_AVAILABLE = import.meta.env.VITE_OWNER_API_AVAILABLE === 'true';
@@ -45,14 +45,26 @@ function App() {
   const frameRef = useRef(null);
   const streamRef = useRef(null);
   const ownerMode = accessMode === 'owner' && OWNER_AVAILABLE;
+  const resetMode = next => {
+    setAccessMode(next);setUserInput('');setTranscript(null);setLastReply('');setReplyModel('');setVisionImage(null);setPublicPicture(null);setToolsOpen(false);setShowTools(false);setHistoryEpoch(v=>v+1);
+  };
   const openTools = tab => {
     if(ownerMode){
+      if(!modeSwitchAllowed(orbState))return;
       if(!window.confirm('Cambiar al modo público separado. El texto personal, capturas y respuesta actual no se copiarán. ¿Continuar?'))return;
-      setAccessMode('public');setUserInput('');setTranscript(null);setLastReply('');setVisionImage(null);setPublicPicture(null);
+      resetMode('public');
     }
     setToolsTab(tab);setToolsOpen(true);
   };
-  const appendReply = (text,model='') => {setLastReply(text);setReplyModel(model);setTranscript({type:'bot',text});setOrbState('ready');};
+  const appendReply = (text,model='',ready=true) => {setLastReply(text);setReplyModel(model);setTranscript({type:'bot',text});if(ready)setOrbState('ready');};
+  const readReply = () => {
+    if(!ownerMode){openTools('voice');return;}
+    if(!lastReply||!modeSwitchAllowed(orbState)||!window.speechSynthesis)return;
+    const voice=localVoice(speechSynthesis.getVoices());
+    if(!voice){setTranscript({type:'system',text:'No hay una voz local disponible; la respuesta personal no se enviará a otro servicio.'});return;}
+    const u=new SpeechSynthesisUtterance(lastReply);u.voice=voice;u.lang=voice.lang;u.onend=()=>setOrbState('ready');u.onerror=()=>setOrbState('ready');
+    setOrbState('speaking');speechSynthesis.cancel();speechSynthesis.speak(u);
+  };
   useEffect(()=>()=>{if(recognitionRef.current){recognitionRef.current.onresult=null;recognitionRef.current.abort();}if(mediaRecorderRef.current){mediaRecorderRef.current.onstop=null;mediaRecorderRef.current.ondataavailable=null;if(mediaRecorderRef.current.state!=='inactive')mediaRecorderRef.current.stop();}streamRef.current?.getTracks().forEach(t=>t.stop());if(frameRef.current!==null)cancelAnimationFrame(frameRef.current);audioContextRef.current?.close();},[]);
 
 
@@ -154,7 +166,7 @@ function App() {
         return;
       }
 
-      appendReply(responseText,'Backend personal');
+      appendReply(responseText,'Backend personal',false);
       handleAudioPlayback(data.audio_url);
     } catch (err) {
       setOrbState('error');
@@ -177,6 +189,7 @@ function App() {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/*';
+        input.oncancel = () => {setOrbState('ready');setTranscript({type:'system',text:'◈ OPERACIÓN CANCELADA.'});};
         input.onchange = async (e) => {
           const file = e.target.files[0];
           if (!file) {
@@ -273,7 +286,7 @@ function App() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if(data.vision_url){const u=new URL(data.vision_url,location.origin);if(u.origin===location.origin)setVisionImage(u.href);}
-      appendReply(data.response,'Backend personal · visión');
+      appendReply(data.response,'Backend personal · visión',false);
       handleAudioPlayback(data.audio_url);
     } catch (err) {
       setOrbState('error');
@@ -282,6 +295,7 @@ function App() {
   };
 
   const handleToolAction = (tool) => {
+    if(!modeSwitchAllowed(orbState))return;
     if (tool.action === 'screenshot') {
       captureScreenshot();
     } else if (tool.action === 'webcam') {
@@ -293,30 +307,33 @@ function App() {
   };
 
   const handleTextInput = (text) => {
-    if (!text.trim()) return;
+    if (!text.trim()||!modeSwitchAllowed(orbState)) return;
     if(!ownerMode){setUserInput(text);openTools('text');setShowTools(false);return;}
     setTranscript({ type: 'user', text });
     setUserInput('');
     setShowTools(false);
-    setTimeout(() => sendCommand('/text-command', JSON.stringify({ text })), 400);
+    void sendCommand('/text-command', JSON.stringify({ text }));
   };
 
   const clearMemory = async () => {
+    if(!modeSwitchAllowed(orbState))return;
     if(!ownerMode){setUserInput('');setTranscript(null);setLastReply('');setPublicPicture(null);setHistoryEpoch(v=>v+1);setOrbState('ready');return;}
     if(!window.confirm('¿Eliminar la memoria de la sesión personal activa? Esta acción no se puede deshacer.'))return;
+    setOrbState('processing');
     try {
       const result=await fetch(`${API_BASE_URL}/clear-memory`, {
         method: 'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
         headers: {}
       });
       if(!result.ok)throw Error('No se pudo limpiar la memoria.');
-      setTranscript({ type: 'system', text: '◈ MEMORIA PURGADA.' });
+      setLastReply('');setReplyModel('');setVisionImage(null);setTranscript({ type: 'system', text: '◈ MEMORIA PURGADA.' });
     } catch (err) {
-      console.error(err);
-    }
+      setTranscript({type:'error',text:'No se pudo limpiar la memoria.'});
+    } finally {setOrbState('ready');}
   };
 
   const toggleMic = async () => {
+    if(orbState==='processing'||orbState==='speaking')return;
     if(!ownerMode){
       if(recognitionRef.current){recognitionRef.current.stop();return;}
       const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -333,6 +350,7 @@ function App() {
     if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
       try {
         if(!window.confirm('Se grabará audio para el backend personal autenticado. ¿Iniciar?'))return;
+        setOrbState('processing');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current=stream;
         mediaRecorderRef.current = new MediaRecorder(stream);
@@ -377,7 +395,7 @@ function App() {
       {/* Top Contextual Info & Tools Button (Mobile) */}
       <div className="top-info-bar flex justify-between items-center w-full px-4">
         <span>Hoy es {formatDate(currentTime)}. Son las {formatTime(currentTime)}.</span>
-        <div className="iaprod-top-tools"><button type="button" onClick={()=>openTools('text')}>IA Free</button><button type="button" onClick={()=>openTools('repo')}>Repositorios</button>{OWNER_AVAILABLE&&<button type="button" disabled={orbState==='processing'||orbState==='listening'} onClick={()=>{setAccessMode(v=>v==='owner'?'public':'owner');setTranscript(null);setLastReply('');setPublicPicture(null);setVisionImage(null);setUserInput('');setToolsOpen(false);}}>Modo {ownerMode?'personal':'público'}</button>}</div>
+        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA Free</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button>{OWNER_AVAILABLE&&<button type="button" disabled={!modeSwitchAllowed(orbState)} onClick={()=>{if(modeSwitchAllowed(orbState))resetMode(ownerMode?'public':'owner');}}>Modo {ownerMode?'personal':'público'}</button>}</div>
         <button 
           onClick={() => setShowTools(!showTools)}
           className="md:hidden w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50"
@@ -434,7 +452,7 @@ function App() {
                       <span className="text-[10px] text-purple-400 animate-pulse mt-2 block font-mono">◈ PROCESANDO...</span>
                     </div>
                   ) : transcript.type === 'bot' ? (
-                    <div><span className="text-[10px] text-purple-300 font-mono">{replyModel||'IA'}</span><p className="text-sm text-white/80 mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{transcript.text}</p><button type="button" onClick={()=>openTools('voice')} className="text-xs text-purple-300">Leer respuesta</button></div>
+                    <div><span className="text-[10px] text-purple-300 font-mono">{replyModel||'IA'}</span><p className="text-sm text-white/80 mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{transcript.text}</p><button type="button" onClick={readReply} disabled={ownerMode&&!modeSwitchAllowed(orbState)} className="text-xs text-purple-300">Leer respuesta</button></div>
                   ) : transcript.type === 'system' ? (
                     <span className={`text-sm font-bold tracking-wider animate-pulse font-mono ${orbState === 'listening' ? 'text-red-400' : 'text-purple-400'}`}>
                       {transcript.text}
@@ -461,7 +479,7 @@ function App() {
       />
 
       {/* Bottom Interface (Mic, Input, Memory) */}
-      <EnhancedTools key={historyEpoch} open={toolsOpen} onClose={()=>setToolsOpen(false)} tab={toolsTab} setTab={setToolsTab} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply}/>
+      {!ownerMode&&<EnhancedTools key={historyEpoch} open={toolsOpen} onClose={()=>setToolsOpen(false)} tab={toolsTab} setTab={setToolsTab} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply}/>}
       <ControlFooter 
         orbState={orbState}
         userInput={userInput}

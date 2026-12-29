@@ -14,3 +14,6 @@ export function safeOwnerBase(value){
  if(typeof value!=='string'||!/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\/?$/.test(value))throw Error('El backend personal requiere una ruta autenticada del mismo origen.');
  return value.replace(/\/$/,'');
 }
+
+// Mode changes must not interrupt listening, capture, inference or playback.
+export const modeSwitchAllowed = state => state==='ready'||state==='error';
