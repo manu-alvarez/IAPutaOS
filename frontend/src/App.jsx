@@ -1,10 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import NeuralOrb from './components/NeuralOrb.jsx';
 import Orb3D from './components/Orb3D.jsx';
+import OrbBoundary from './components/OrbBoundary.jsx';
 import './index.css';
+import EnhancedTools from './components/EnhancedTools.jsx';
+import {safeOwnerBase,fitImage,imageFromFile} from './lib/local-media.mjs';
 
 // API Configuration from environment variables
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+const OWNER_AVAILABLE = import.meta.env.VITE_OWNER_API_AVAILABLE === 'true';
+const API_BASE_URL = safeOwnerBase(import.meta.env.VITE_API_BASE_URL || '/api');
 
 import { 
   IconEye, IconCamera, IconMonitor, IconGlobe, 
@@ -30,6 +34,27 @@ function App() {
   const [userInput, setUserInput] = useState('');
   const [showTools, setShowTools] = useState(false);
   const [useOrb3D, setUseOrb3D] = useState(false);
+  const [accessMode, setAccessMode] = useState('public');
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [toolsTab, setToolsTab] = useState('text');
+  const [lastReply, setLastReply] = useState('');
+  const [publicPicture, setPublicPicture] = useState(null);
+  const [replyModel, setReplyModel] = useState('');
+  const [historyEpoch,setHistoryEpoch] = useState(0);
+  const recognitionRef = useRef(null);
+  const frameRef = useRef(null);
+  const streamRef = useRef(null);
+  const ownerMode = accessMode === 'owner' && OWNER_AVAILABLE;
+  const openTools = tab => {
+    if(ownerMode){
+      if(!window.confirm('Cambiar al modo público separado. El texto personal, capturas y respuesta actual no se copiarán. ¿Continuar?'))return;
+      setAccessMode('public');setUserInput('');setTranscript(null);setLastReply('');setVisionImage(null);setPublicPicture(null);
+    }
+    setToolsTab(tab);setToolsOpen(true);
+  };
+  const appendReply = (text,model='') => {setLastReply(text);setReplyModel(model);setTranscript({type:'bot',text});setOrbState('ready');};
+  useEffect(()=>()=>{if(recognitionRef.current){recognitionRef.current.onresult=null;recognitionRef.current.abort();}if(mediaRecorderRef.current){mediaRecorderRef.current.onstop=null;mediaRecorderRef.current.ondataavailable=null;if(mediaRecorderRef.current.state!=='inactive')mediaRecorderRef.current.stop();}streamRef.current?.getTracks().forEach(t=>t.stop());if(frameRef.current!==null)cancelAnimationFrame(frameRef.current);audioContextRef.current?.close();},[]);
+
 
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
@@ -64,7 +89,9 @@ function App() {
     if (!url) { setOrbState('ready'); return; }
     try {
       initAudio();
-      const res = await fetch(url);
+      const target = new URL(url,window.location.origin);
+      if(target.origin!==window.location.origin)throw Error('Audio externo no autorizado.');
+      const res = await fetch(target,{credentials:'same-origin',cache:'no-store',redirect:'error'});
       if (!res.ok) throw new Error("Audio fetch failed");
       const buffer = await audioContextRef.current.decodeAudioData(await res.arrayBuffer());
       const source = audioContextRef.current.createBufferSource();
@@ -82,11 +109,11 @@ function App() {
           analyserRef.current.getByteFrequencyData(dataArrayRef.current);
           const vol = dataArrayRef.current.reduce((a, b) => a + b) / dataArrayRef.current.length;
           setVolume(vol / 255); // Normalize 0-1
-          requestAnimationFrame(updateVolume);
+          frameRef.current=requestAnimationFrame(updateVolume);
         }
       };
       updateVolume();
-      source.onended = () => { setOrbState('ready'); setVolume(0); };
+      source.onended = () => { if(frameRef.current!==null)cancelAnimationFrame(frameRef.current);frameRef.current=null;analyserRef.current=null;setOrbState('ready'); setVolume(0); };
     } catch (err) {
       console.error("Audio err:", err);
       setOrbState('ready');
@@ -94,12 +121,13 @@ function App() {
   };
 
   const sendCommand = async (endpoint, payload, isJson = true) => {
+    if(!ownerMode){setTranscript({type:'system',text:'Backend original disponible solo en una instalación autenticada.'});return;}
     initAudio();
     setOrbState('processing');
     setVisionImage(null);
     try {
       const options = { 
-        method: 'POST', 
+        method: 'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
         headers: {}, 
         body: payload 
       };
@@ -109,12 +137,13 @@ function App() {
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       
-      if (data.vision_url) setVisionImage(data.vision_url);
+      if (data.vision_url) {const u=new URL(data.vision_url,location.origin);if(u.origin===location.origin)setVisionImage(u.href);}
 
       const responseText = data.response || data.error || data.transcript || '';
       
       // Intercept __VISION_REQUEST__ markers from the backend
       if (responseText.startsWith('__VISION_REQUEST__:')) {
+        if(!window.confirm('El asistente solicita una captura. ¿Quieres abrir el selector de cámara o pantalla?')){setOrbState('ready');return;}
         const visionType = responseText.split(':')[1];
         setTranscript({ type: 'system', text: visionType === 'webcam' ? '◈ ACTIVANDO WEBCAM...' : '◈ CAPTURANDO PANTALLA...' });
         if (visionType === 'webcam') {
@@ -125,7 +154,7 @@ function App() {
         return;
       }
 
-      setTranscript({ type: 'bot', text: responseText });
+      appendReply(responseText,'Backend personal');
       handleAudioPlayback(data.audio_url);
     } catch (err) {
       setOrbState('error');
@@ -135,6 +164,7 @@ function App() {
 
   // ═══ VISION: Capture screenshot via getDisplayMedia (Fallback to Gallery on Mobile) ═══
   const captureScreenshot = async () => {
+    let stream=null;
     try {
       setOrbState('processing');
       
@@ -147,36 +177,26 @@ function App() {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/*';
-        input.onchange = (e) => {
+        input.onchange = async (e) => {
           const file = e.target.files[0];
           if (!file) {
             setOrbState('ready');
             setTranscript({ type: 'system', text: '◈ OPERACIÓN CANCELADA.' });
             return;
           }
-          const reader = new FileReader();
-          reader.onload = async (event) => {
-            setTranscript({ type: 'system', text: '◈ ANALIZANDO IMAGEN...' });
-            await sendVisionToBackend(event.target.result, 'screenshot');
-          };
-          reader.readAsDataURL(file);
+          try{await sendVisionToBackend(await imageFromFile(file),'screenshot')}catch(e){setOrbState('error');setTranscript({type:'error',text:e.message});}
         };
         input.click();
         return;
       }
 
       setTranscript({ type: 'system', text: '◈ SELECCIONA LA PANTALLA A CAPTURAR...' });
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { mediaSource: 'screen' } });
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { mediaSource: 'screen' } });
       const track = stream.getVideoTracks()[0];
-      const imageCapture = new ImageCapture(track);
-      const bitmap = await imageCapture.grabFrame();
+      const video=document.createElement('video');video.srcObject=stream;video.muted=true;video.playsInline=true;await new Promise((ok,fail)=>{video.onloadedmetadata=()=>video.play().then(ok,fail);video.onerror=fail;});
+      const canvas=document.createElement('canvas');[canvas.width,canvas.height]=fitImage(video.videoWidth,video.videoHeight);
+      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
       track.stop();
-
-      const canvas = document.createElement('canvas');
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(bitmap, 0, 0);
       const base64 = canvas.toDataURL('image/jpeg', 0.8);
 
       setTranscript({ type: 'system', text: '◈ ANALIZANDO PANTALLA...' });
@@ -185,7 +205,7 @@ function App() {
       console.error('Screenshot error:', err);
       setOrbState('error');
       setTranscript({ type: 'error', text: `Error captura pantalla: ${err.message}` });
-    }
+    } finally {stream?.getTracks().forEach(t=>t.stop());}
   };
 
   // ═══ VISION: Capture webcam photo via getUserMedia ═══
@@ -221,13 +241,13 @@ function App() {
       await new Promise(r => setTimeout(r, 800));
 
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      [canvas.width,canvas.height]=fitImage(video.videoWidth,video.videoHeight);
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0);
+      ctx.drawImage(video, 0, 0,canvas.width,canvas.height);
       const base64 = canvas.toDataURL('image/jpeg', 0.85);
 
       setTranscript({ type: 'system', text: '◈ ANALIZANDO IMAGEN...' });
+      stream.getTracks().forEach(t=>t.stop());
       await sendVisionToBackend(base64, 'webcam');
     } catch (err) {
       console.error('Webcam error:', err);
@@ -242,16 +262,18 @@ function App() {
 
   // ═══ Send captured image to backend for AI analysis ═══
   const sendVisionToBackend = async (base64Image, source) => {
+    if(!ownerMode){setPublicPicture(base64Image);openTools('vision');setOrbState('ready');setTranscript({type:'system',text:'Imagen preparada localmente. Autoriza el envío en Visión.'});return;}
+    if(!window.confirm('¿Enviar la captura seleccionada al backend personal autenticado?')){setOrbState('ready');return;}
     try {
       const res = await fetch(`${API_BASE_URL}/vision-analyze`, {
-        method: 'POST',
+        method: 'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: base64Image, source })
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      if (data.vision_url) setVisionImage(data.vision_url);
-      setTranscript({ type: 'bot', text: data.response });
+      if(data.vision_url){const u=new URL(data.vision_url,location.origin);if(u.origin===location.origin)setVisionImage(u.href);}
+      appendReply(data.response,'Backend personal · visión');
       handleAudioPlayback(data.audio_url);
     } catch (err) {
       setOrbState('error');
@@ -265,12 +287,14 @@ function App() {
     } else if (tool.action === 'webcam') {
       captureWebcam();
     } else if (tool.cmd) {
+      if(!ownerMode){setTranscript({type:'system',text:'Esta herramienta original requiere una sesión personal autenticada. No se ha leído ni enviado ningún dato.'});return;}
       handleTextInput(tool.cmd);
     }
   };
 
   const handleTextInput = (text) => {
     if (!text.trim()) return;
+    if(!ownerMode){setUserInput(text);openTools('text');setShowTools(false);return;}
     setTranscript({ type: 'user', text });
     setUserInput('');
     setShowTools(false);
@@ -278,11 +302,14 @@ function App() {
   };
 
   const clearMemory = async () => {
+    if(!ownerMode){setUserInput('');setTranscript(null);setLastReply('');setPublicPicture(null);setHistoryEpoch(v=>v+1);setOrbState('ready');return;}
+    if(!window.confirm('¿Eliminar la memoria de la sesión personal activa? Esta acción no se puede deshacer.'))return;
     try {
-      await fetch(`${API_BASE_URL}/clear-memory`, { 
-        method: 'POST',
+      const result=await fetch(`${API_BASE_URL}/clear-memory`, {
+        method: 'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
         headers: {}
       });
+      if(!result.ok)throw Error('No se pudo limpiar la memoria.');
       setTranscript({ type: 'system', text: '◈ MEMORIA PURGADA.' });
     } catch (err) {
       console.error(err);
@@ -290,10 +317,24 @@ function App() {
   };
 
   const toggleMic = async () => {
+    if(!ownerMode){
+      if(recognitionRef.current){recognitionRef.current.stop();return;}
+      const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+      if(!Speech){setTranscript({type:'error',text:'Dictado no disponible en este navegador. Escribe la consulta.'});return;}
+      if(!window.confirm('El dictado puede usar el proveedor de reconocimiento de voz de tu navegador. ¿Activarlo? El texto no se enviará automáticamente a la IA.'))return;
+      const rec=new Speech();recognitionRef.current=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;
+      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
+      rec.onend=()=>{recognitionRef.current=null;setOrbState('ready');};
+      rec.onerror=()=>{recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:'No se pudo reconocer la voz.'});};
+      try{rec.start();setOrbState('listening');}catch(e){recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:e.message});}
+      return;
+    }
     initAudio();
     if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
       try {
+        if(!window.confirm('Se grabará audio para el backend personal autenticado. ¿Iniciar?'))return;
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current=stream;
         mediaRecorderRef.current = new MediaRecorder(stream);
         chunksRef.current = [];
 
@@ -306,18 +347,19 @@ function App() {
           setTranscript({ type: 'system', text: '◈ PROCESANDO AUDIO...' });
           setVisionImage(null);
           
-          const type = navigator.userAgent.includes('Safari') && !navigator.userAgent.includes('Chrome') ? 'audio/mp4' : 'audio/wav';
+          const type = mediaRecorderRef.current?.mimeType || chunksRef.current[0]?.type || 'audio/webm';
           const audioBlob = new Blob(chunksRef.current, { type });
           const formData = new FormData();
-          formData.append('audio_file', audioBlob); // Backend expects 'audio_file' due to routes.py
+          formData.append('audio_file',audioBlob,'recording.'+(type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm')); // Backend expects 'audio_file' due to routes.py
+          stream.getTracks().forEach(track => track.stop());streamRef.current=null;
           await sendCommand('/voice-command', formData, false);
-          stream.getTracks().forEach(track => track.stop());
         };
 
         mediaRecorderRef.current.start();
         setOrbState('listening');
         setTranscript({ type: 'system', text: '◈ ESCUCHANDO...' });
       } catch (err) {
+        streamRef.current?.getTracks().forEach(t=>t.stop());streamRef.current=null;
         console.error("Mic error:", err);
         setOrbState('error');
         setTranscript({ type: 'error', text: `Mic: ${err.message}` });
@@ -335,6 +377,7 @@ function App() {
       {/* Top Contextual Info & Tools Button (Mobile) */}
       <div className="top-info-bar flex justify-between items-center w-full px-4">
         <span>Hoy es {formatDate(currentTime)}. Son las {formatTime(currentTime)}.</span>
+        <div className="iaprod-top-tools"><button type="button" onClick={()=>openTools('text')}>IA Free</button><button type="button" onClick={()=>openTools('repo')}>Repositorios</button>{OWNER_AVAILABLE&&<button type="button" disabled={orbState==='processing'||orbState==='listening'} onClick={()=>{setAccessMode(v=>v==='owner'?'public':'owner');setTranscript(null);setLastReply('');setPublicPicture(null);setVisionImage(null);setUserInput('');setToolsOpen(false);}}>Modo {ownerMode?'personal':'público'}</button>}</div>
         <button 
           onClick={() => setShowTools(!showTools)}
           className="md:hidden w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50"
@@ -353,7 +396,7 @@ function App() {
             
             {/* The Animated Orb — Switch between NeuralOrb (CSS) and Orb3D (THREE.js) */}
             {useOrb3D ? (
-              <Orb3D audioLevel={volume} orbState={orbState} />
+              <OrbBoundary fallback={<><NeuralOrb audioLevel={volume} orbState={orbState}/><p className="text-xs text-white/60">WebGL no disponible. Orbe neural activo.</p></>}><Orb3D audioLevel={volume} orbState={orbState} /></OrbBoundary>
             ) : (
               <NeuralOrb audioLevel={volume} orbState={orbState} />
             )}
@@ -364,7 +407,7 @@ function App() {
                 onClick={() => setUseOrb3D(!useOrb3D)}
                 title={`Orbe: ${useOrb3D ? '3D Plasma' : 'Neural CSS'} — Click para cambiar`}
               >
-                IAPuta OS:
+                IAProd OS:
               </div>
               <div className="text-white/50 text-sm tracking-[0.3em] mt-2 uppercase font-mono">Welcome to the Next Level</div>
               <div 
@@ -375,8 +418,8 @@ function App() {
               </div>
             </div>
 
-            {/* Transcript overlay — only show system/error/user/vision, NOT bot text responses */}
-            {transcript && (transcript.type === 'system' || transcript.type === 'error' || transcript.type === 'user' || visionImage) && (
+            {/* Original transcript overlay, now also displays real assistant text. */}
+            {transcript && (transcript.type === 'system' || transcript.type === 'error' || transcript.type === 'user' || transcript.type === 'bot' || visionImage) && (
               <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-full max-w-lg z-20 pointer-events-none px-4">
                 <div className="bg-black/60 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-2xl pointer-events-auto">
                   {visionImage && (
@@ -390,6 +433,8 @@ function App() {
                       <p className="text-sm text-white/70 mt-1">{transcript.text}</p>
                       <span className="text-[10px] text-purple-400 animate-pulse mt-2 block font-mono">◈ PROCESANDO...</span>
                     </div>
+                  ) : transcript.type === 'bot' ? (
+                    <div><span className="text-[10px] text-purple-300 font-mono">{replyModel||'IA'}</span><p className="text-sm text-white/80 mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{transcript.text}</p><button type="button" onClick={()=>openTools('voice')} className="text-xs text-purple-300">Leer respuesta</button></div>
                   ) : transcript.type === 'system' ? (
                     <span className={`text-sm font-bold tracking-wider animate-pulse font-mono ${orbState === 'listening' ? 'text-red-400' : 'text-purple-400'}`}>
                       {transcript.text}
@@ -404,7 +449,7 @@ function App() {
         </div>
 
         {/* Right Panel (Core Plugins) */}
-        <CorePlugins plugins={CORE_PLUGINS} />
+        <CorePlugins plugins={CORE_PLUGINS.map(p=>({...p,status:ownerMode?'POR VERIFICAR':p.id==='vision'?'LOCAL':'NO CONECTADO',color:ownerMode?'#a855f7':'#9ca3af'}))} />
       </main>
 
       {/* ── MOBILE TOOLS DRAWER ── */}
@@ -416,6 +461,7 @@ function App() {
       />
 
       {/* Bottom Interface (Mic, Input, Memory) */}
+      <EnhancedTools key={historyEpoch} open={toolsOpen} onClose={()=>setToolsOpen(false)} tab={toolsTab} setTab={setToolsTab} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply}/>
       <ControlFooter 
         orbState={orbState}
         userInput={userInput}

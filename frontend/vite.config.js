@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  base: '/',  // Use / for root-based deployment (works with nginx at root)
+  base: './', // portable static subpath; owner API remains same-origin
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
