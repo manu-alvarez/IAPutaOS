@@ -1,0 +1,12 @@
+--- a/voice/owner_bridge.py
++++ b/voice/owner_bridge.py
+@@ -10,6 +10,6 @@
+-def add_voice_routes(app,store,token_path,port=18120,client_factory=httpx.AsyncClient):
+-    if not isinstance(port,int) or not 1024<=port<=65535:raise ValueError("invalid private port")
+-    base=f"http://100.100.1.10:{port}/voice/"
++def add_voice_routes(app,store,token_path,port=18121,client_factory=httpx.AsyncClient):
++    if port!=18121:raise ValueError("invalid fixed loopback port")
++    base="http://127.0.0.1:18121/voice/"
+     async def handler(request):
+         if not allowed_request(request):return reply(403,{"error":"origin_denied"},allowed=False)
+         path=request.path_params["action"];method="GET" if path=="status" else "POST" if path in {"bootstrap","offer","keepalive","close"} else None
