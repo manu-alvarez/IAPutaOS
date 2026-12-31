@@ -1,0 +1,74 @@
+[
+  {
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "file": "README.md",
+    "target": "whisper-base/README.md",
+    "bytes": 1991,
+    "sha256": null,
+    "git_blob_sha1": "cddfec65ffb3e3df45d2234f09f3d261bf9a9c0a"
+  },
+  {
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "file": "config.json",
+    "target": "whisper-base/config.json",
+    "bytes": 2309,
+    "sha256": null,
+    "git_blob_sha1": "867cf1a0fece1394e01d55e287ba2f09a577c046"
+  },
+  {
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "file": "model.bin",
+    "target": "whisper-base/model.bin",
+    "bytes": 145217532,
+    "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+    "git_blob_sha1": null
+  },
+  {
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "file": "tokenizer.json",
+    "target": "whisper-base/tokenizer.json",
+    "bytes": 2203239,
+    "sha256": null,
+    "git_blob_sha1": "7818adb6de9fa3064d3ff81226fdd675be1f6344"
+  },
+  {
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "file": "vocabulary.txt",
+    "target": "whisper-base/vocabulary.txt",
+    "bytes": 459861,
+    "sha256": null,
+    "git_blob_sha1": "c9074644d9d1205686f16d411564729461324b75"
+  },
+  {
+    "repo": "rhasspy/piper-voices",
+    "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+    "file": "es/es_ES/davefx/medium/MODEL_CARD",
+    "target": "piper/MODEL_CARD",
+    "bytes": 418,
+    "sha256": null,
+    "git_blob_sha1": "bed1bd84630f673723d4b9bd4bd8b4b56729eef8"
+  },
+  {
+    "repo": "rhasspy/piper-voices",
+    "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+    "file": "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx",
+    "target": "piper/es_ES-davefx-medium.onnx",
+    "bytes": 63221984,
+    "sha256": "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07",
+    "git_blob_sha1": null
+  },
+  {
+    "repo": "rhasspy/piper-voices",
+    "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+    "file": "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json",
+    "target": "piper/es_ES-davefx-medium.onnx.json",
+    "bytes": 6175,
+    "sha256": null,
+    "git_blob_sha1": "ad50e483216781ad2393d17d941446320a8f97d4"
+  }
+]
