@@ -1,0 +1,60 @@
+const BASE='https://api.msbross.me/msb-owner/v1/iaprod/voice';
+const ORIGIN='https://msbross.me';
+const sid=/^[A-Za-z0-9_-]{43}$/;
+const TURN=/^turns?:turn-iaprod\.msbross\.me:(?:3478|5349)\?transport=(?:udp|tcp)$/;
+export async function voiceApi(action,body,request=fetch,origin=location.origin){
+ if(origin!==ORIGIN||!['status','bootstrap','offer','keepalive','close'].includes(action))throw Error('Sesión de voz no autorizada.');
+ const options={credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(action==='offer'?26000:8000)};
+ if(action!=='status'){options.method='POST';options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}
+ const result=await request(BASE+'/'+action,options);
+ if(!result.ok)throw Error(result.status===401||result.status===403?'Sesión personal no disponible.':'Voz WebRTC no disponible.');
+ return result.json();
+}
+export function readyVoice(status){return status?.available===true&&status.transport==='webrtc'&&status.maxSeconds===600;}
+export function checkBootstrap(data){return sid.test(data?.session??'')&&data.maxSeconds===600&&Array.isArray(data.iceServers)&&data.iceServers.length===1&&data.iceServers.every(s=>Array.isArray(s.urls)&&s.urls.length>=1&&s.urls.length<=2&&s.urls.every(url=>TURN.test(url))&&typeof s.username==='string'&&s.username.length<=100&&typeof s.credential==='string'&&s.credential.length<=100);}
+export function gathered(pc,timeout=16000){
+ if(pc.iceGatheringState==='complete')return Promise.resolve();
+ return new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',changed);};const changed=()=>{if(pc.iceGatheringState==='complete'){clean();resolve();}};pc.addEventListener('icegatheringstatechange',changed);timer=setTimeout(()=>{clean();reject(Error('No se pudo completar la conexión de voz.'));},timeout);changed();});
+}
+export class VoiceRTC{
+ constructor({api=voiceApi,capture=()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}),peer=config=>new RTCPeerConnection(config),remote=()=>{},state=()=>{},gather=gathered,interval=setInterval,clear=clearInterval}={}){
+  Object.assign(this,{api,capture,peer,remote,state,gather,interval,clear});this.epoch=0;this.closed=true;
+ }
+ async start(consent){
+  if(consent!==true||!this.closed)throw Error('Confirma el uso del micrófono.');
+  this.closed=false;const epoch=++this.epoch;const current=()=>!this.closed&&epoch===this.epoch;
+  this.state('connecting');let created;
+  try{
+   if(!readyVoice(await this.api('status')))throw Error('Voz WebRTC no disponible.');
+   if(!current())return;
+   const stream=await this.capture();
+   if(!current()){stream.getTracks().forEach(t=>t.stop());return;}
+   this.stream=stream;
+   if(stream.getAudioTracks().length!==1||stream.getVideoTracks().length)throw Error('Solo se admite el micrófono.');
+   created=await this.api('bootstrap',{consent:true});
+   if(!checkBootstrap(created)){if(sid.test(created?.session??''))void this.api('close',{session:created.session}).catch(()=>{});throw Error('Configuración de voz no válida.');}
+   if(!current()){void this.api('close',{session:created.session}).catch(()=>{});return;}
+   this.session=created.session;
+   const pc=this.peer({iceServers:created.iceServers,iceTransportPolicy:'relay',bundlePolicy:'max-bundle'});this.pc=pc;pc.addTrack(stream.getAudioTracks()[0],stream);
+   pc.ontrack=event=>{if(current()&&event.track.kind==='audio')this.remote(event.streams[0]??new MediaStream([event.track]));};
+   pc.onconnectionstatechange=()=>{if(!current())return;if(pc.connectionState==='connected')this.state('listening');if(['failed','closed','disconnected'].includes(pc.connectionState))void this.stop('error');};
+   this.channel=pc.createDataChannel('iaprod-state');
+   this.channel.onmessage=event=>{if(!current())return;try{const data=JSON.parse(event.data);if(data.state==='error'||data.state==='ended')void this.stop(data.state);else if(['listening','transcribing','thinking','synthesizing','speaking'].includes(data.state))this.state(data.state);}catch{}};
+   const offer=await pc.createOffer();if(!current())return;await pc.setLocalDescription(offer);await this.gather(pc);
+   if(!current())return;
+   const answer=await this.api('offer',{session:this.session,sdp:pc.localDescription.sdp,type:'offer'});
+   if(!current())return;if(answer?.type!=='answer'||typeof answer.sdp!=='string'||answer.sdp.length>32768)throw Error('Respuesta de voz inválida.');
+   await pc.setRemoteDescription(answer);
+   if(!current())return;this.timer=this.interval(()=>{if(current()&&!this.keepalivePending){this.keepalivePending=true;this.api('keepalive',{session:this.session}).then(r=>{if(!r?.ok&&current())void this.stop('error');}).catch(()=>{if(current())void this.stop('error');}).finally(()=>{this.keepalivePending=false;});}},20000);
+  }catch(error){if(current()){await this.stop('error');throw error;}}
+ }
+ mute(value){this.stream?.getAudioTracks().forEach(t=>{t.enabled=!value;});}
+ async stop(state='ended'){
+  if(this.closed)return;this.closed=true;this.epoch++;const session=this.session;this.session=null;
+  if(this.timer){this.clear(this.timer);this.timer=null;}
+  const pc=this.pc;this.pc=null;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;}
+  if(this.channel){this.channel.onmessage=null;this.channel.close();this.channel=null;}
+  this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;if(pc)pc.close();this.remote(null);this.state(state);
+  if(session)await this.api('close',{session}).catch(()=>{});
+ }
+}
