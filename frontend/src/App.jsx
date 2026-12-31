@@ -7,7 +7,7 @@ import EnhancedTools from './components/EnhancedTools.jsx';
 import {safeOwnerBase,fitImage,imageFromFile,localVoice,modeSwitchAllowed} from './lib/local-media.mjs';
 import {statusFor} from './lib/public-assist.mjs';
 import {getCoreCapabilities} from './lib/core-status.mjs';
-import {ownerStatus,localVoiceAction} from './lib/owner-core.mjs';
+import {ownerStatus,ownerTool,localVoiceAction} from './lib/owner-core.mjs';
 
 // API Configuration from environment variables
 const OWNER_AVAILABLE = import.meta.env.VITE_OWNER_API_AVAILABLE === 'true';
@@ -315,8 +315,21 @@ function App() {
     }
   };
 
+  const directDiagnostic = async (action,read=false) => {
+    const tool={'diag-system':'system.status','diag-core':'core.health','diag-gateway':'gateway.health'}[action];
+    if(!tool||!ownerCore?.capabilities?.diagnostics){setTranscript({type:'system',text:'Diagnóstico personal no autorizado. No se ha ejecutado ningún comando.'});return;}
+    setOrbState('processing');
+    try{const r=await ownerTool({tool,consent:true});let text;
+      if(tool==='system.status')text=`Mac: ${r.logicalCPUs} CPU lógicas, carga 1 min ${r.load1m}, disco libre ${(r.diskFreeBytes/1073741824).toFixed(1)} GiB de ${(r.diskTotalBytes/1073741824).toFixed(1)} GiB.`;
+      else if(tool==='core.health')text=r.legacyCoreOnline?'Motor original en línea, aislado.':'Motor original no disponible.';
+      else text=r.gatewayAvailable?'Gateway VPS disponible, solo Free y cloud primero.':'Gateway VPS no disponible.';
+      appendReply(text,'Diagnóstico directo');
+      if(read&&window.speechSynthesis){const voice=localVoice(speechSynthesis.getVoices());if(voice){const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;speechSynthesis.speak(u);}}
+    }catch{setOrbState('error');setTranscript({type:'error',text:'Diagnóstico no disponible. No se ha ejecutado un comando.'});}
+  };
   const handleTextInput = (text) => {
     if (!text.trim()||!modeSwitchAllowed(orbState)) return;
+    const action=localVoiceAction(text);if(!ownerMode&&action?.startsWith('diag-')){void directDiagnostic(action);return;}
     if(!ownerMode){setUserInput(text);openTools('text');setShowTools(false);return;}
     setTranscript({ type: 'user', text });
     setUserInput('');
@@ -349,7 +362,7 @@ function App() {
       if(!Speech){setTranscript({type:'error',text:'Dictado no disponible en este navegador. Escribe la consulta.'});return;}
       if(!window.confirm('El dictado puede usar el proveedor de reconocimiento de voz de tu navegador. ¿Activarlo? El texto no se enviará automáticamente a la IA.'))return;
       const rec=new Speech();recognitionRef.current=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;
-      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action==='browse'){window.location.assign('https://uiep-opendive-pilot.manuelalvarezdianez.workers.dev/');return;}if(action==='core')setCoreRefresh(v=>v+1);setToolsTab(action);setToolsOpen(true);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
+      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action.startsWith('diag-')){void directDiagnostic(action,true);return;}if(action==='browse'){window.location.assign('https://uiep-opendive-pilot.manuelalvarezdianez.workers.dev/');return;}if(action==='core')setCoreRefresh(v=>v+1);setToolsTab(action);setToolsOpen(true);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
       rec.onend=()=>{recognitionRef.current=null;setOrbState('ready');};
       rec.onerror=()=>{recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:'No se pudo reconocer la voz.'});};
       try{rec.start();setOrbState('listening');}catch(e){recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:e.message});}
