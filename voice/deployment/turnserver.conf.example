@@ -1,0 +1,36 @@
+# CANDIDATE ONLY; placeholders intentionally invalid. Never install unchanged.
+# Use the vetted distro coturn version; exact syntax based on official coturn 4.6.1.
+listening-ip=REPLACE_WITH_VERIFIED_VPS_PUBLIC_IPV4
+relay-ip=REPLACE_WITH_VERIFIED_VPS_PUBLIC_IPV4
+listening-port=3478
+tls-listening-port=5349
+min-port=20000
+max-port=20040
+realm=turn-iaprod.msbross.me
+fingerprint
+use-auth-secret
+static-auth-secret=REPLACE_WITH_32_BYTE_RANDOM_SECRET
+# Use distinct temporary browser/server credentials, max two allocations each.
+user-quota=2
+total-quota=4
+max-bps=32000
+bps-capacity=128000
+max-allocate-lifetime=600
+stale-nonce=600
+no-tcp
+no-tcp-relay
+no-dtls
+no-stun
+no-multicast-peers
+# Loopback forbidden by default; NEVER set allow-loopback-peers.
+denied-peer-ip=0.0.0.0-255.255.255.255
+allowed-peer-ip=REPLACE_WITH_VERIFIED_VPS_PUBLIC_IPV4
+allocation-default-address-family=ipv4
+no-cli
+# No web-admin. No permanent application accounts, no external database.
+userdb=/run/iaprod-turn/turn.sqlite
+pidfile=/run/iaprod-turn/turn.pid
+cert=/run/credentials/iaprod-turn.service/fullchain.pem
+pkey=/run/credentials/iaprod-turn.service/privkey.pem
+no-stdout-log
+log-file=/dev/null

@@ -1,0 +1,37 @@
+# PRODUCTION CANDIDATE ONLY. Not installed, no service UID currently created.
+# Create static non-login system user iaprod-turnsvc only after approval;
+# its UID is used to scope the relay egress nft chain, not as an app account.
+[Unit]
+Description=IAProd OS restricted TURN media relay
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/iaprod-voice/private/ENABLE_TURN
+
+[Service]
+Type=simple
+User=iaprod-turnsvc
+Group=iaprod-turnsvc
+RuntimeDirectory=iaprod-turn
+RuntimeDirectoryMode=0700
+LoadCredential=turn.conf:/srv/iaprod-voice/private/turn.conf
+LoadCredential=fullchain.pem:/srv/iaprod-voice/private/tls/fullchain.pem
+LoadCredential=privkey.pem:/srv/iaprod-voice/private/tls/privkey.pem
+ExecStart=/usr/bin/turnserver -c %d/turn.conf
+Restart=no
+CPUQuota=100%
+MemoryMax=256M
+TasksMax=32
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

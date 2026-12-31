@@ -1,0 +1,39 @@
+# REVIEW-ONLY, NOT EXECUTABLE. Placeholders intentionally invalid.
+# Do not install or activate until provider firewall and existing service policy are reviewed.
+# Verify no current listeners on 20000–20040 and 18120, and confirm ephemeral port range.
+define vps_public = REPLACE_WITH_VERIFIED_PUBLIC_IPV4
+define turn_uid = REPLACE_WITH_APPROVED_NONLOGIN_TURN_SYSTEM_UID
+table inet iaprod_voice {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    # Owner signalling: only Mac existing private interface/address, or local diagnostics.
+    iifname "tailscale0" ip saddr 100.100.2.10 ip daddr 100.100.1.10 tcp dport 18120 accept
+    iifname "lo" tcp dport 18120 accept
+    tcp dport 18120 drop
+    # Public client transport only: authenticated TURN UDP and TURN TLS.
+    ip daddr $vps_public udp dport 3478 accept
+    udp dport 3478 drop
+    tcp dport 3478 drop
+    ip daddr $vps_public tcp dport 5349 accept
+    tcp dport 5349 drop
+    udp dport 5349 drop
+    # Both RTC peers relay through the same VPS. No internet-originated media peer access.
+    iifname "lo" ip saddr $vps_public ip daddr $vps_public udp dport 20000-20040 accept
+    udp dport 20000-20040 drop
+    tcp dport 20000-20040 drop
+  }
+  chain output {
+    type filter hook output priority -10; policy accept;
+    # Only the dedicated TURN UID can use assigned relay sockets;
+    # even own public IP is restricted to that relay port range.
+    meta skuid $turn_uid ip saddr $vps_public ip daddr $vps_public udp sport 20000-20040 udp dport 20000-20040 accept
+    meta skuid $turn_uid udp sport 20000-20040 drop
+    meta skuid $turn_uid tcp sport 20000-20040 drop
+  }
+}
+# This is an additive independent table with default ACCEPT: no blanket policy changes.
+# Prior to any activation, use nft --check -f on a concrete generated file after review.
+# Actual relay behavior (same-host local route & socket ownership) must be verified
+# with synthetic credentials and denial tests. Never broaden allowed peers or port scope to fix a failure.
+# Rollback ONLY this app: stop its TURN/voice services, nft delete table inet iaprod_voice,
+# remove only exact app DNS entry/provider additions, restore prior owner bridge + frontend.

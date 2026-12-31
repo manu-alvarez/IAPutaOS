@@ -1,0 +1,44 @@
+# CANDIDATE ONLY — not installed or enabled. Loopback-only, deliberately dormant.
+[Unit]
+Description=IAProd OS isolated voice staging (loopback only)
+After=network.target
+ConditionPathExists=/srv/iaprod-voice/private/ENABLE_LOOPBACK
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/srv/iaprod-voice/releases/99093d9/source/voice
+LoadCredential=voice-config.json:/srv/iaprod-voice/private/voice-loopback.json
+LoadCredential=bridge.token:/srv/iaprod-voice/private/bridge.token
+LoadCredential=turn.secret:/srv/iaprod-voice/private/turn.secret
+LoadCredential=gateway.token:/srv/iaprod-voice/private/gateway.token
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=HF_DATASETS_OFFLINE=1
+Environment=OMP_NUM_THREADS=3
+Environment=OPENBLAS_NUM_THREADS=3
+ExecStart=/srv/iaprod-voice/releases/99093d9/venv/bin/python /srv/iaprod-voice/releases/99093d9/source/voice/server.py --config %d/voice-config.json
+Restart=no
+TimeoutStopSec=115
+CPUQuota=300%
+MemoryMax=3G
+TasksMax=96
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+StandardOutput=journal
+StandardError=journal

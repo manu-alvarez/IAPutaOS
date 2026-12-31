@@ -1,0 +1,15 @@
+{
+  "enabled": false,
+  "verified": false,
+  "private_bind": "127.0.0.1",
+  "port": 18120,
+  "turn_hostname": "turn-iaprod.msbross.me",
+  "turn_public_ipv4": "REPLACE_WITH_VERIFIED_VPS_PUBLIC_IP",
+  "turn_relay_min": 20000,
+  "turn_relay_max": 20040,
+  "bridge_token_file": "/run/credentials/iaprod-voice.service/bridge.token",
+  "turn_secret_file": "/run/credentials/iaprod-voice.service/turn.secret",
+  "gateway_token_file": "/run/credentials/iaprod-voice.service/gateway.token",
+  "whisper_model": "/srv/iaprod-voice/releases/99093d9/models/whisper-small",
+  "piper_model": "/srv/iaprod-voice/releases/99093d9/models/piper/es_ES-davefx-medium.onnx"
+}
