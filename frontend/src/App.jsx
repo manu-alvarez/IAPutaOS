@@ -329,7 +329,7 @@ function App() {
   };
   const handleTextInput = (text) => {
     if (!text.trim()||!modeSwitchAllowed(orbState)) return;
-    const action=localVoiceAction(text);if(!ownerMode&&action?.startsWith('diag-')){void directDiagnostic(action);return;}
+    const action=localVoiceAction(text);if(!ownerMode&&action==='browse'){openTools('dive');return;}if(!ownerMode&&action?.startsWith('diag-')){void directDiagnostic(action);return;}
     if(!ownerMode){setUserInput(text);openTools('text');setShowTools(false);return;}
     setTranscript({ type: 'user', text });
     setUserInput('');
@@ -362,7 +362,7 @@ function App() {
       if(!Speech){setTranscript({type:'error',text:'Dictado no disponible en este navegador. Escribe la consulta.'});return;}
       if(!window.confirm('El dictado puede usar el proveedor de reconocimiento de voz de tu navegador. ¿Activarlo? El texto no se enviará automáticamente a la IA.'))return;
       const rec=new Speech();recognitionRef.current=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;
-      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action.startsWith('diag-')){void directDiagnostic(action,true);return;}if(action==='browse'){window.location.assign('https://uiep-opendive-pilot.manuelalvarezdianez.workers.dev/');return;}if(action==='core')setCoreRefresh(v=>v+1);setToolsTab(action);setToolsOpen(true);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
+      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action.startsWith('diag-')){void directDiagnostic(action,true);return;}if(action==='browse'){openTools('dive');return;}if(action==='core')setCoreRefresh(v=>v+1);setToolsTab(action);setToolsOpen(true);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
       rec.onend=()=>{recognitionRef.current=null;setOrbState('ready');};
       rec.onerror=()=>{recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:'No se pudo reconocer la voz.'});};
       try{rec.start();setOrbState('listening');}catch(e){recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:e.message});}
@@ -417,7 +417,7 @@ function App() {
       {/* Top Contextual Info & Tools Button (Mobile) */}
       <div className="top-info-bar flex justify-between items-center w-full px-4">
         <span>Hoy es {formatDate(currentTime)}. Son las {formatTime(currentTime)}.</span>
-        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA Free{!ownerMode&&publicCore.state==='ready'?' · Activa':''}</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('resources')}>Conectar recursos</button><button type="button" onClick={()=>openTools('core')}>Core</button>{OWNER_AVAILABLE&&<button type="button" disabled={!modeSwitchAllowed(orbState)} onClick={()=>{if(modeSwitchAllowed(orbState))resetMode(ownerMode?'public':'owner');}}>Modo {ownerMode?'personal':'público'}</button>}</div>
+        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA Free{!ownerMode&&publicCore.state==='ready'?' · Activa':''}</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('resources')}>Conectar recursos</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('dive')}>OpenDive</button><button type="button" onClick={()=>openTools('core')}>Core</button>{OWNER_AVAILABLE&&<button type="button" disabled={!modeSwitchAllowed(orbState)} onClick={()=>{if(modeSwitchAllowed(orbState))resetMode(ownerMode?'public':'owner');}}>Modo {ownerMode?'personal':'público'}</button>}</div>
         <button 
           onClick={() => setShowTools(!showTools)}
           className="md:hidden w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50"
