@@ -5,6 +5,9 @@ import OrbBoundary from './components/OrbBoundary.jsx';
 import './index.css';
 import EnhancedTools from './components/EnhancedTools.jsx';
 import {safeOwnerBase,fitImage,imageFromFile,localVoice,modeSwitchAllowed} from './lib/local-media.mjs';
+import {statusFor} from './lib/public-assist.mjs';
+import {getCoreCapabilities} from './lib/core-status.mjs';
+import {ownerStatus,localVoiceAction} from './lib/owner-core.mjs';
 
 // API Configuration from environment variables
 const OWNER_AVAILABLE = import.meta.env.VITE_OWNER_API_AVAILABLE === 'true';
@@ -37,6 +40,9 @@ function App() {
   const [accessMode, setAccessMode] = useState('public');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [toolsTab, setToolsTab] = useState('text');
+  const [publicCore,setPublicCore]=useState({state:'checking',models:[]});
+  const [coreRefresh,setCoreRefresh]=useState(0);
+  const [ownerCore,setOwnerCore]=useState({available:false});
   const [lastReply, setLastReply] = useState('');
   const [publicPicture, setPublicPicture] = useState(null);
   const [replyModel, setReplyModel] = useState('');
@@ -45,6 +51,9 @@ function App() {
   const frameRef = useRef(null);
   const streamRef = useRef(null);
   const ownerMode = accessMode === 'owner' && OWNER_AVAILABLE;
+  useEffect(()=>{let active=true;setPublicCore({state:'checking',models:[]});statusFor('iaprod-os').then(s=>{if(active)setPublicCore({state:'ready',models:Array.isArray(s.models)?s.models.filter(x=>typeof x==='string'):[]});}).catch(()=>{if(active)setPublicCore({state:'unavailable',models:[]});});return()=>{active=false;};},[coreRefresh]);
+  useEffect(()=>{let active=true;ownerStatus().then(s=>{if(active)setOwnerCore(s)});return()=>{active=false;};},[coreRefresh]);
+  const core=getCoreCapabilities(CORE_PLUGINS,{publicCore,ownerCore,ownerMode,dictation:!!(window.SpeechRecognition||window.webkitSpeechRecognition),speech:!!window.speechSynthesis,camera:!!navigator.mediaDevices?.getUserMedia,screen:!!navigator.mediaDevices?.getDisplayMedia});
   const resetMode = next => {
     setAccessMode(next);setUserInput('');setTranscript(null);setLastReply('');setReplyModel('');setVisionImage(null);setPublicPicture(null);setToolsOpen(false);setShowTools(false);setHistoryEpoch(v=>v+1);
   };
@@ -340,7 +349,7 @@ function App() {
       if(!Speech){setTranscript({type:'error',text:'Dictado no disponible en este navegador. Escribe la consulta.'});return;}
       if(!window.confirm('El dictado puede usar el proveedor de reconocimiento de voz de tu navegador. ¿Activarlo? El texto no se enviará automáticamente a la IA.'))return;
       const rec=new Speech();recognitionRef.current=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;
-      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
+      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action==='browse'){window.location.assign('https://uiep-opendive-pilot.manuelalvarezdianez.workers.dev/');return;}if(action==='core')setCoreRefresh(v=>v+1);setToolsTab(action);setToolsOpen(true);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
       rec.onend=()=>{recognitionRef.current=null;setOrbState('ready');};
       rec.onerror=()=>{recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:'No se pudo reconocer la voz.'});};
       try{rec.start();setOrbState('listening');}catch(e){recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:e.message});}
@@ -395,7 +404,7 @@ function App() {
       {/* Top Contextual Info & Tools Button (Mobile) */}
       <div className="top-info-bar flex justify-between items-center w-full px-4">
         <span>Hoy es {formatDate(currentTime)}. Son las {formatTime(currentTime)}.</span>
-        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA Free</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button>{OWNER_AVAILABLE&&<button type="button" disabled={!modeSwitchAllowed(orbState)} onClick={()=>{if(modeSwitchAllowed(orbState))resetMode(ownerMode?'public':'owner');}}>Modo {ownerMode?'personal':'público'}</button>}</div>
+        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA Free{!ownerMode&&publicCore.state==='ready'?' · Activa':''}</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button><button type="button" onClick={()=>openTools('core')}>Core</button>{OWNER_AVAILABLE&&<button type="button" disabled={!modeSwitchAllowed(orbState)} onClick={()=>{if(modeSwitchAllowed(orbState))resetMode(ownerMode?'public':'owner');}}>Modo {ownerMode?'personal':'público'}</button>}</div>
         <button 
           onClick={() => setShowTools(!showTools)}
           className="md:hidden w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50"
@@ -406,7 +415,7 @@ function App() {
 
       <main className="main-interface">
         {/* Left Panel (Tools - Desktop) */}
-        <SidePanel tools={TOOLS} onAction={handleToolAction} />
+        <SidePanel tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Solo conexión personal':t.sub}))} onAction={handleToolAction} />
 
         {/* Center Panel (Orb, Neural Title & Transcript) */}
         <div className="center-panel relative w-full h-full">
@@ -467,19 +476,19 @@ function App() {
         </div>
 
         {/* Right Panel (Core Plugins) */}
-        <CorePlugins plugins={CORE_PLUGINS.map(p=>({...p,status:ownerMode?'POR VERIFICAR':p.id==='vision'?'LOCAL':'NO CONECTADO',color:ownerMode?'#a855f7':'#9ca3af'}))} />
+        <CorePlugins plugins={core} onOpen={openTools} />
       </main>
 
       {/* ── MOBILE TOOLS DRAWER ── */}
       <MobileDrawer 
-        tools={TOOLS}
+        tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Solo conexión personal':t.sub}))}
         showTools={showTools}
         setShowTools={setShowTools}
         onAction={handleToolAction}
       />
 
       {/* Bottom Interface (Mic, Input, Memory) */}
-      {!ownerMode&&<EnhancedTools key={historyEpoch} open={toolsOpen} onClose={()=>setToolsOpen(false)} tab={toolsTab} setTab={setToolsTab} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply}/>}
+      {!ownerMode&&<EnhancedTools key={historyEpoch} open={toolsOpen} onClose={()=>setToolsOpen(false)} tab={toolsTab} setTab={setToolsTab} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply} core={core} publicCore={publicCore} ownerCore={ownerCore} onRefreshCore={()=>setCoreRefresh(v=>v+1)}/>}
       <ControlFooter 
         orbState={orbState}
         userInput={userInput}

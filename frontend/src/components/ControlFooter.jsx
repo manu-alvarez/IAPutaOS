@@ -1,5 +1,5 @@
 import React from 'react';
-import { IconTrash2, IconMic, IconMicOff } from './Icons.jsx';
+import { IconTrash2, IconMic, IconMicOff, IconSend } from './Icons.jsx';
 
 const ControlFooter = ({ 
   orbState, 
@@ -24,6 +24,7 @@ const ControlFooter = ({
         <button 
           className={`mic-trigger flex-shrink-0 w-16 h-16 rounded-full flex items-center justify-center ${orbState === 'listening' ? 'active bg-red-500/20 border-red-500/50' : 'bg-[#151515] border-white/10'}`}
           onClick={onToggleMic}
+          aria-label={orbState==='listening'?'Detener micrófono':'Micrófono / dictado'}
         >
           {orbState === 'listening' ? <IconMicOff className="text-red-400 w-6 h-6" /> : <IconMic className="text-white/70 w-6 h-6" />}
         </button>
@@ -32,7 +33,7 @@ const ControlFooter = ({
           <span className="prompt text-white/30 mr-3 font-mono text-sm">&gt;</span>
           <input 
             type="text" 
-            placeholder="Escribe un comando o petición..." 
+            placeholder="Escribe una consulta…" aria-label="Consulta IAProd"
             value={userInput}
             onChange={(e) => setUserInput(e.target.value)}
             onKeyDown={(e) => {
@@ -40,6 +41,7 @@ const ControlFooter = ({
             }}
             className="w-full bg-transparent border-none outline-none text-white/80 text-sm placeholder:text-white/20"
           />
+          <button type="button" className="cmd-submit" aria-label="Consultar IA" title="Consultar IA" disabled={!userInput.trim()||['processing','listening','speaking'].includes(orbState)} onClick={()=>onTextInput(userInput)}><IconSend className="w-5 h-5"/></button>
         </div>
       </div>
     </footer>
