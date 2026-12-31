@@ -17,7 +17,7 @@ export async function assist({app,task='assist',text,consent,turnstileToken},req
  return {text:v.text,model:v.model};
 }
 let loader;
-function turnstile(){
+export function loadTurnstile(){
  if(window.turnstile)return Promise.resolve(window.turnstile);
  if(!loader)loader=new Promise((resolve,reject)=>{
   const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.defer=true;
@@ -36,7 +36,7 @@ export function mountPublicAssist(root,{app,task='assist',getText,onResult,onBus
  consent.onchange=update;
  check.onclick=async()=>{if(disposed||busy)return;check.disabled=true;result.textContent='Verificando acceso…';try{
   const s=await statusFor(app);
-  api=await turnstile();if(disposed)return;host.hidden=false;consentLabel.hidden=false;send.hidden=false;
+  api=await loadTurnstile();if(disposed)return;host.hidden=false;consentLabel.hidden=false;send.hidden=false;
   widget=api.render(host,{sitekey:s.siteKey,action:s.action,appearance:'interaction-only',callback:t=>{token=t;update();},'expired-callback':()=>{token='';update();},'error-callback':()=>{token='';result.textContent='Verificación no disponible. Usa la opción local o BYOK.';update();}});
   ready=true;result.textContent='Completa la verificación y autoriza solo esta consulta.';check.hidden=true;update();
  }catch(e){if(!disposed){result.textContent=e.message+' Puedes seguir usando la opción local o BYOK.';check.disabled=false;}}};
