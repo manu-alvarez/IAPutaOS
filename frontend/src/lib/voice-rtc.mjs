@@ -17,7 +17,7 @@ export function gathered(pc,timeout=16000){
  return new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',changed);};const changed=()=>{if(pc.iceGatheringState==='complete'){clean();resolve();}};pc.addEventListener('icegatheringstatechange',changed);timer=setTimeout(()=>{clean();reject(Error('No se pudo completar la conexión de voz.'));},timeout);changed();});
 }
 export class VoiceRTC{
- constructor({api=voiceApi,capture=()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}),peer=config=>new RTCPeerConnection(config),remote=()=>{},state=()=>{},gather=gathered,interval=setInterval,clear=clearInterval}={}){
+ constructor({api=voiceApi,capture=()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}),peer=config=>new RTCPeerConnection(config),remote=()=>{},state=()=>{},gather=gathered,interval=(fn,ms)=>globalThis.setInterval(fn,ms),clear=id=>globalThis.clearInterval(id)}={}){
   Object.assign(this,{api,capture,peer,remote,state,gather,interval,clear});this.epoch=0;this.closed=true;
  }
  async start(consent){
