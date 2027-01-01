@@ -3,11 +3,11 @@ const ORIGIN='https://msbross.me';
 const sid=/^[A-Za-z0-9_-]{43}$/;
 const TURN=/^turns?:turn-iaprod\.msbross\.me:(?:3478|5349)\?transport=(?:udp|tcp)$/;
 export async function voiceApi(action,body,request=fetch,origin=location.origin){
- if(origin!==ORIGIN||!['status','bootstrap','offer','keepalive','close'].includes(action))throw Error('Sesión de voz no autorizada.');
+ if(origin!==ORIGIN){const e=Error('Usa IAProd en msbross.me para conectar la voz.');e.code='origin';throw e;}if(!['status','bootstrap','offer','keepalive','close'].includes(action))throw Error('Operación de voz no autorizada.');
  const options={credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(action==='offer'?26000:8000)};
  if(action!=='status'){options.method='POST';options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}
  const result=await request(BASE+'/'+action,options);
- if(!result.ok)throw Error(result.status===401||result.status===403?'Sesión personal no disponible.':'Voz WebRTC no disponible.');
+ if(!result.ok){const e=Error(result.status===401?'La sesión de voz de este navegador no está vinculada o ha caducado.':result.status===403?'Este navegador no tiene permiso de voz para la sesión actual.':result.status===409?'Hay otra conversación de voz en curso.':result.status===429?'La capacidad gratuita de voz está ocupada.':'El servicio de voz no está disponible ahora.');e.code=result.status;throw e;}
  return result.json();
 }
 export function readyVoice(status){return status?.available===true&&status.transport==='webrtc'&&status.maxSeconds===600;}
