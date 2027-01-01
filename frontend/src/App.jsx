@@ -22,9 +22,7 @@ import {
 
 import { CORE_PLUGINS, TOOLS } from './config/plugins.js';
 import CorePlugins from './components/CorePlugins.jsx';
-import SidePanel from './components/SidePanel.jsx';
-import MobileDrawer from './components/MobileDrawer.jsx';
-import ControlFooter from './components/ControlFooter.jsx';
+
 
 function App() {
   const [orbState, setOrbState] = useState('ready');
@@ -56,13 +54,13 @@ function App() {
   useEffect(()=>{let active=true;setOwnerCore({available:false,checking:true});ownerStatus().then(s=>{if(active)setOwnerCore({...s,checking:false})});return()=>{active=false;};},[coreRefresh]);
   useEffect(()=>{let active=true;voiceApi('status').then(s=>{if(active)setRtcReady(readyVoice(s));}).catch(()=>{if(active)setRtcReady(false);});return()=>{active=false;};},[coreRefresh]);
   const core=getCoreCapabilities(CORE_PLUGINS,{publicCore,ownerCore,ownerMode,rtcReady,dictation:!!(window.SpeechRecognition||window.webkitSpeechRecognition),speech:!!window.speechSynthesis,camera:!!navigator.mediaDevices?.getUserMedia,screen:!!navigator.mediaDevices?.getDisplayMedia});
-  const openTools = tab => {setToolsTab(tab);setToolsOpen(true);};
+  const openTools = tab => {setToolsTab(tab);setToolsOpen(tab!=='text');};
+  const closeTools = () => {setToolsTab('text');setToolsOpen(false);};
   const appendReply = (text,model='',ready=true) => {setLastReply(text);setReplyModel(model);setTranscript({type:'bot',text});if(ready)setOrbState('ready');};
   const readReply = () => {
-    if(!ownerMode){openTools('voice');return;}
     if(!lastReply||!modeSwitchAllowed(orbState)||!window.speechSynthesis)return;
     const voice=localVoice(speechSynthesis.getVoices());
-    if(!voice){setTranscript({type:'system',text:'No hay una voz local disponible; la respuesta personal no se enviará a otro servicio.'});return;}
+    if(!voice){setTranscript({type:'system',text:'No hay una voz local disponible; la respuesta no se enviará a otro servicio.'});return;}
     const u=new SpeechSynthesisUtterance(lastReply);u.voice=voice;u.lang=voice.lang;u.onend=()=>setOrbState('ready');u.onerror=()=>setOrbState('ready');
     setOrbState('speaking');speechSynthesis.cancel();speechSynthesis.speak(u);
   };
@@ -354,7 +352,7 @@ function App() {
       if(!Speech){setTranscript({type:'error',text:'Dictado no disponible en este navegador. Escribe la consulta.'});return;}
       if(!window.confirm('El dictado puede usar el proveedor de reconocimiento de voz de tu navegador. ¿Activarlo? El texto no se enviará automáticamente a la IA.'))return;
       const rec=new Speech();recognitionRef.current=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;
-      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action.startsWith('diag-')){void directDiagnostic(action,true);return;}if(action==='browse'){openTools('dive');return;}if(action==='core')setCoreRefresh(v=>v+1);setToolsTab(action);setToolsOpen(true);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
+      rec.onresult=e=>{const text=Array.from(e.results).map(r=>r[0].transcript).join(' ');const action=localVoiceAction(text);if(action){if(action.startsWith('diag-')){void directDiagnostic(action,true);return;}if(action==='browse'){openTools('dive');return;}if(action==='core')setCoreRefresh(v=>v+1);openTools(action);setTranscript({type:'system',text:'Herramienta abierta por voz. No se ha enviado texto.'});return;}setUserInput(prev=>prev?prev+' '+text:text);setTranscript({type:'system',text:'Dictado listo para editar. No se ha enviado.'});};
       rec.onend=()=>{recognitionRef.current=null;setOrbState('ready');};
       rec.onerror=()=>{recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:'No se pudo reconocer la voz.'});};
       try{rec.start();setOrbState('listening');}catch(e){recognitionRef.current=null;setOrbState('error');setTranscript({type:'error',text:e.message});}
@@ -406,22 +404,11 @@ function App() {
       {/* Background Ambient Particles */}
       <div className="ambient-background" />
       
-      {/* Top Contextual Info & Tools Button (Mobile) */}
-      <div className="top-info-bar flex justify-between items-center w-full px-4">
-        <span>Hoy es {formatDate(currentTime)}. Son las {formatTime(currentTime)}.</span>
-        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA{(ownerCore.available||publicCore.state==='ready')?' · Activa':''}</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('resources')}>Conectar recursos</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('dive')}>OpenDive</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('voice')}>Voz{rtcReady?' · RTC':''}</button><button type="button" onClick={()=>openTools('core')}>Core</button></div>
-        <button 
-          onClick={() => setShowTools(!showTools)}
-          className="md:hidden w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50"
-        >
-          <IconSmartphone className="w-4 h-4" />
-        </button>
-      </div>
-
-      <main className="main-interface">
-        {/* Left Panel (Tools - Desktop) */}
-        <SidePanel tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Conectar recurso':t.sub}))} onAction={handleToolAction} />
-
+      <header className="top-info-bar iaprod-header">
+        <div><strong>MSBrossAI</strong><small>2027</small></div>
+        <button type="button" className="hub-trigger" onClick={()=>openTools('hub')} aria-expanded={toolsOpen} disabled={toolsOpen}>Herramientas <span aria-hidden="true">＋</span></button>
+      </header>
+      <main className="main-interface iaprod-main" inert={toolsOpen?true:undefined}>
         {/* Center Panel (Orb, Neural Title & Transcript) */}
         <div className="center-panel relative w-full h-full">
           <div className="orb-wrapper w-full h-full flex flex-col items-center justify-center">
@@ -433,15 +420,15 @@ function App() {
               <NeuralOrb audioLevel={volume} orbState={orbState} />
             )}
             
-            <div className="text-center mt-8">
+            <div className="text-center orb-caption">
               <div 
                 className="neural-title-v7 cursor-pointer select-none" 
                 onClick={() => setUseOrb3D(!useOrb3D)}
                 title={`Orbe: ${useOrb3D ? '3D Plasma' : 'Neural CSS'} — Click para cambiar`}
               >
-                IAProd OS:
+                IAProd OS
               </div>
-              <div className="text-white/50 text-sm tracking-[0.3em] mt-2 uppercase font-mono">Welcome to the Next Level</div>
+              <div className="text-white/50 text-sm tracking-[0.3em] mt-2 uppercase font-mono">Tu espacio de inteligencia</div>
               <div 
                 className="text-[9px] text-white/20 mt-1 font-mono tracking-widest cursor-pointer hover:text-white/40 transition-colors"
                 onClick={() => setUseOrb3D(!useOrb3D)}
@@ -452,7 +439,7 @@ function App() {
 
             {/* Original transcript overlay, now also displays real assistant text. */}
             {transcript && (transcript.type === 'system' || transcript.type === 'error' || transcript.type === 'user' || transcript.type === 'bot' || visionImage) && (
-              <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-full max-w-lg z-20 pointer-events-none px-4">
+              <div className="iaprod-transcript">
                 <div className="bg-black/60 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-2xl pointer-events-auto">
                   {visionImage && (
                     <div className="mb-3 w-32 h-auto rounded-lg overflow-hidden border border-white/10 shadow-lg">
@@ -480,28 +467,9 @@ function App() {
           </div>
         </div>
 
-        {/* Right Panel (Core Plugins) */}
-        <CorePlugins plugins={core} onOpen={openTools} />
       </main>
+      {!ownerMode&&<EnhancedTools key={historyEpoch} open={true} dialog={toolsOpen} onClose={closeTools} tab={toolsTab} setTab={openTools} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply} core={core} publicCore={publicCore} ownerCore={ownerCore} rtcReady={rtcReady} onRefreshCore={()=>setCoreRefresh(v=>v+1)} onDictate={toggleMic} dictating={orbState==='listening'} onClear={clearMemory}/>}
 
-      {/* ── MOBILE TOOLS DRAWER ── */}
-      <MobileDrawer 
-        tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Conectar recurso':t.sub}))}
-        showTools={showTools}
-        setShowTools={setShowTools}
-        onAction={handleToolAction}
-      />
-
-      {/* Bottom Interface (Mic, Input, Memory) */}
-      {!ownerMode&&<EnhancedTools key={historyEpoch} open={toolsOpen} onClose={()=>setToolsOpen(false)} tab={toolsTab} setTab={setToolsTab} prompt={userInput} setPrompt={setUserInput} picture={publicPicture} setPicture={setPublicPicture} onReply={appendReply} onBusy={v=>setOrbState(v?'processing':'ready')} lastReply={lastReply} core={core} publicCore={publicCore} ownerCore={ownerCore} onRefreshCore={()=>setCoreRefresh(v=>v+1)}/>}
-      <ControlFooter 
-        orbState={orbState}
-        userInput={userInput}
-        setUserInput={setUserInput}
-        onTextInput={handleTextInput}
-        onToggleMic={toggleMic}
-        onClearMemory={clearMemory}
-      />
     </div>
   );
 }
