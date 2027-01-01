@@ -20,3 +20,6 @@ export function fitPublicDraft(draft,context){
  const combined=context?'Historial público reciente:\n'+context+'\nConsulta actual:\n'+p:p;
  return encoder.encode(combined).length<=PUBLIC_DRAFT_LIMIT?combined:p;
 }
+
+// Route is chosen before dispatch. Never retry a potentially submitted request.
+export function chooseAutomaticRoute({ownerAvailable=false,publicAvailable=false,ownKey=''}={}) {return ownerAvailable?'owner':publicAvailable?'public':isOwnKey(ownKey)?'own':'none';}

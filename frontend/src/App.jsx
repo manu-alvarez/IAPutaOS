@@ -8,9 +8,9 @@ import {safeOwnerBase,fitImage,imageFromFile,localVoice,modeSwitchAllowed} from 
 import {statusFor} from './lib/public-assist.mjs';
 import {getCoreCapabilities} from './lib/core-status.mjs';
 import {ownerStatus,ownerTool,localVoiceAction} from './lib/owner-core.mjs';
+import {voiceApi,readyVoice} from './lib/voice-rtc.mjs';
 
 // API Configuration from environment variables
-const OWNER_AVAILABLE = import.meta.env.VITE_OWNER_API_AVAILABLE === 'true';
 const API_BASE_URL = safeOwnerBase(import.meta.env.VITE_API_BASE_URL || '/api');
 
 import { 
@@ -37,12 +37,12 @@ function App() {
   const [userInput, setUserInput] = useState('');
   const [showTools, setShowTools] = useState(false);
   const [useOrb3D, setUseOrb3D] = useState(false);
-  const [accessMode, setAccessMode] = useState('public');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [toolsTab, setToolsTab] = useState('text');
   const [publicCore,setPublicCore]=useState({state:'checking',models:[]});
   const [coreRefresh,setCoreRefresh]=useState(0);
-  const [ownerCore,setOwnerCore]=useState({available:false});
+  const [ownerCore,setOwnerCore]=useState({available:false,checking:true});
+  const [rtcReady,setRtcReady]=useState(false);
   const [lastReply, setLastReply] = useState('');
   const [publicPicture, setPublicPicture] = useState(null);
   const [replyModel, setReplyModel] = useState('');
@@ -50,21 +50,13 @@ function App() {
   const recognitionRef = useRef(null);
   const frameRef = useRef(null);
   const streamRef = useRef(null);
-  const ownerMode = accessMode === 'owner' && OWNER_AVAILABLE;
+  // One interface; private capabilities retain server-side authorization.
+  const ownerMode = false;
   useEffect(()=>{let active=true;setPublicCore({state:'checking',models:[]});statusFor('iaprod-os').then(s=>{if(active)setPublicCore({state:'ready',models:Array.isArray(s.models)?s.models.filter(x=>typeof x==='string'):[]});}).catch(()=>{if(active)setPublicCore({state:'unavailable',models:[]});});return()=>{active=false;};},[coreRefresh]);
-  useEffect(()=>{let active=true;ownerStatus().then(s=>{if(active)setOwnerCore(s)});return()=>{active=false;};},[coreRefresh]);
-  const core=getCoreCapabilities(CORE_PLUGINS,{publicCore,ownerCore,ownerMode,dictation:!!(window.SpeechRecognition||window.webkitSpeechRecognition),speech:!!window.speechSynthesis,camera:!!navigator.mediaDevices?.getUserMedia,screen:!!navigator.mediaDevices?.getDisplayMedia});
-  const resetMode = next => {
-    setAccessMode(next);setUserInput('');setTranscript(null);setLastReply('');setReplyModel('');setVisionImage(null);setPublicPicture(null);setToolsOpen(false);setShowTools(false);setHistoryEpoch(v=>v+1);
-  };
-  const openTools = tab => {
-    if(ownerMode){
-      if(!modeSwitchAllowed(orbState))return;
-      if(!window.confirm('Cambiar al modo público separado. El texto personal, capturas y respuesta actual no se copiarán. ¿Continuar?'))return;
-      resetMode('public');
-    }
-    setToolsTab(tab);setToolsOpen(true);
-  };
+  useEffect(()=>{let active=true;setOwnerCore({available:false,checking:true});ownerStatus().then(s=>{if(active)setOwnerCore({...s,checking:false})});return()=>{active=false;};},[coreRefresh]);
+  useEffect(()=>{let active=true;voiceApi('status').then(s=>{if(active)setRtcReady(readyVoice(s));}).catch(()=>{if(active)setRtcReady(false);});return()=>{active=false;};},[coreRefresh]);
+  const core=getCoreCapabilities(CORE_PLUGINS,{publicCore,ownerCore,ownerMode,rtcReady,dictation:!!(window.SpeechRecognition||window.webkitSpeechRecognition),speech:!!window.speechSynthesis,camera:!!navigator.mediaDevices?.getUserMedia,screen:!!navigator.mediaDevices?.getDisplayMedia});
+  const openTools = tab => {setToolsTab(tab);setToolsOpen(true);};
   const appendReply = (text,model='',ready=true) => {setLastReply(text);setReplyModel(model);setTranscript({type:'bot',text});if(ready)setOrbState('ready');};
   const readReply = () => {
     if(!ownerMode){openTools('voice');return;}
@@ -310,7 +302,7 @@ function App() {
     } else if (tool.action === 'webcam') {
       captureWebcam();
     } else if (tool.cmd) {
-      if(!ownerMode){setTranscript({type:'system',text:'Esta herramienta original requiere una sesión personal autenticada. No se ha leído ni enviado ningún dato.'});return;}
+      if(!ownerMode){setTranscript({type:'system',text:'Conecta y autoriza tu propio recurso antes de usar esta herramienta. No se ha enviado ningún dato.'});return;}
       handleTextInput(tool.cmd);
     }
   };
@@ -417,7 +409,7 @@ function App() {
       {/* Top Contextual Info & Tools Button (Mobile) */}
       <div className="top-info-bar flex justify-between items-center w-full px-4">
         <span>Hoy es {formatDate(currentTime)}. Son las {formatTime(currentTime)}.</span>
-        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA Free{!ownerMode&&publicCore.state==='ready'?' · Activa':''}</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('resources')}>Conectar recursos</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('dive')}>OpenDive</button><button type="button" onClick={()=>openTools('core')}>Core</button>{OWNER_AVAILABLE&&<button type="button" disabled={!modeSwitchAllowed(orbState)} onClick={()=>{if(modeSwitchAllowed(orbState))resetMode(ownerMode?'public':'owner');}}>Modo {ownerMode?'personal':'público'}</button>}</div>
+        <div className="iaprod-top-tools"><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('text')}>IA{(ownerCore.available||publicCore.state==='ready')?' · Activa':''}</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('repo')}>Repositorios</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('resources')}>Conectar recursos</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('dive')}>OpenDive</button><button type="button" disabled={ownerMode&&!modeSwitchAllowed(orbState)} onClick={()=>openTools('voice')}>Voz{rtcReady?' · RTC':''}</button><button type="button" onClick={()=>openTools('core')}>Core</button></div>
         <button 
           onClick={() => setShowTools(!showTools)}
           className="md:hidden w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/50"
@@ -428,7 +420,7 @@ function App() {
 
       <main className="main-interface">
         {/* Left Panel (Tools - Desktop) */}
-        <SidePanel tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Solo conexión personal':t.sub}))} onAction={handleToolAction} />
+        <SidePanel tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Conectar recurso':t.sub}))} onAction={handleToolAction} />
 
         {/* Center Panel (Orb, Neural Title & Transcript) */}
         <div className="center-panel relative w-full h-full">
@@ -494,7 +486,7 @@ function App() {
 
       {/* ── MOBILE TOOLS DRAWER ── */}
       <MobileDrawer 
-        tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Solo conexión personal':t.sub}))}
+        tools={TOOLS.map(t=>({...t,sub:!ownerMode&&t.cmd?'Conectar recurso':t.sub}))}
         showTools={showTools}
         setShowTools={setShowTools}
         onAction={handleToolAction}
