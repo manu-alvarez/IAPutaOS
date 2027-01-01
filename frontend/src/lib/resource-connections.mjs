@@ -22,4 +22,4 @@ export function fitPublicDraft(draft,context){
 }
 
 // Route is chosen before dispatch. Never retry a potentially submitted request.
-export function chooseAutomaticRoute({ownerAvailable=false,publicAvailable=false,ownKey=''}={}) {return ownerAvailable?'owner':publicAvailable?'public':isOwnKey(ownKey)?'own':'none';}
+export {chooseSharedRoute as chooseAutomaticRoute} from './free-text.mjs';
